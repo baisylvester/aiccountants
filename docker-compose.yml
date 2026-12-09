@@ -1,0 +1,8 @@
+services:
+  launcher:
+    build: .
+    image: aiccountants-launcher:latest
+    container_name: aiccountants-launcher
+    ports:
+      - "8100:8080"
+    restart: unless-stopped

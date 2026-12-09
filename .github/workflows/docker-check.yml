@@ -1,0 +1,45 @@
+name: Docker build and health check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Clean build
+        run: docker compose build --no-cache
+      - name: Start container
+        run: docker compose up -d
+      - name: Verify container and HTTP responses
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=starting
+          for attempt in $(seq 1 45); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' aiccountants-launcher)
+            if [ "$status" = healthy ]; then break; fi
+            if [ "$status" = unhealthy ]; then exit 1; fi
+            sleep 2
+          done
+          test "$status" = healthy
+          curl --fail --silent --show-error http://localhost:8100/healthz > "$RUNNER_TEMP/healthz"
+          printf 'ok\n' | cmp - "$RUNNER_TEMP/healthz"
+          curl --fail --silent --show-error http://localhost:8100/ > "$RUNNER_TEMP/index.html"
+          cmp site/index.html "$RUNNER_TEMP/index.html"
+          grep -Fq 'https://claude.ai/artifact/NaXtRxcQcz5fU8K1LEA5Gs' "$RUNNER_TEMP/index.html"
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop CI container
+        if: always()
+        run: docker compose down
