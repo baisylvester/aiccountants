@@ -32,7 +32,12 @@ function askHidden(question) {
     let value = '';
     const onData = (chunk) => {
       for (const ch of chunk) {
-        if (ch === '\r' || ch === '\n') { stdin.setRawMode(false); stdin.pause(); stdin.off('data', onData); stdout.write('\n'); resolve(value.trim()); return; }
+        if (ch === '\r' || ch === '\n') {
+          stdin.setRawMode(false); stdin.pause(); stdin.off('data', onData); stdout.write('\n');
+          // Terminals wrap pastes in bracketed-paste markers (ESC[200~ ... ESC[201~); drop
+          // those and any other escape sequences or control characters.
+          resolve(value.replace(/\u001b\[[0-9;]*[~A-Za-z]/g, '').replace(/[\u0000-\u001f\u007f]/g, '').trim()); return;
+        }
         if (ch === '\u0003') { stdin.setRawMode(false); stdout.write('\n'); process.exit(130); }
         if (ch === '\u007f' || ch === '\b') { value = value.slice(0, -1); continue; }
         value += ch;
@@ -82,7 +87,7 @@ async function main() {
     console.warn('Note: uncommitted changes are not deployed. Only the committed HEAD is published.');
 
   const token = await askHidden('Hugging Face write token (input hidden): ');
-  if (!/^hf_[A-Za-z0-9]{20,}$/.test(token)) throw new Error('That does not look like a Hugging Face token (hf_...).');
+  if (!/^hf_[A-Za-z0-9]{20,}$/.test(token)) throw new Error(`That does not look like a Hugging Face token: got ${token.length} characters, ${token.startsWith('hf_') ? 'starting with hf_' : 'not starting with hf_'}. Copy it with the token's Copy button.`);
   const who = await hf(token, 'GET', '/whoami-v2');
   if (!who.ok) throw new Error('Hugging Face rejected the token.');
   const role = who.json.auth?.accessToken?.role;
