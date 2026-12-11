@@ -69,6 +69,39 @@ heartbeat for the same release/mode, database/queue readiness, and signup/sign-i
 pages. HTTPS verification is never bypassed. On failure the script stops and saves
 private diagnostics in `cloud/diagnostics/`; it never deletes persistent volumes.
 
+## Alternative: Cloudflare Tunnel (no open ports)
+
+Cloudflare serves HTTPS for the domain, and a `cloudflared` container dials out
+from the VM to Cloudflare. The VM needs no inbound ports (keep only your SSH access)
+and no A record. Caddy stays inside the stack to limit request bodies and to pass
+Cloudflare's `CF-Connecting-IP` on as the trusted client address. Cloudflare's edge
+always overwrites that header, so the per-address sign-in limits keep working.
+
+Requirements: the domain's DNS is on Cloudflare (a free plan is enough).
+
+1. In the Cloudflare dashboard open **Zero Trust > Networks > Tunnels**, create a
+   *Cloudflared* tunnel, and copy the token from its install command (the long
+   value after `--token`). Do not run that install command on the VM.
+2. Add a **public hostname** to the tunnel: your subdomain, service type `HTTP`,
+   URL `proxy:80`. Cloudflare creates the DNS record for it.
+3. On the VM:
+
+```bash
+bash cloud/launch.sh init --domain YOUR_PUBLIC_DOMAIN --edge cloudflare-tunnel --mode demo
+bash cloud/launch.sh set-secret CLOUDFLARE_TUNNEL_TOKEN   # paste at the hidden prompt
+bash cloud/launch.sh check
+bash cloud/launch.sh deploy --build
+```
+
+`set-secret` also takes ANTHROPIC_API_KEY, QBO_CLIENT_SECRET, GOOGLE_CLIENT_SECRET
+and SLACK_CLIENT_SECRET, so secrets never appear in shell history or process lists.
+Everything else (backups, token, rotation, updates) works the same as with Caddy.
+In Cloudflare, leave Rocket Loader and Email Address Obfuscation off for this host:
+they inject scripts that the app's Content Security Policy blocks. The
+`cloudflared` image defaults to `latest`; to pin it, add CLOUDFLARED_IMAGE=cloudflare/cloudflared:TAG
+to cloud.env. To switch an existing Caddy install, set
+EDGE=cloudflare-tunnel in cloud.env, add the token, and deploy again.
+
 ## Use prebuilt app images
 
 If a release includes the matching image archive, import it before deployment:

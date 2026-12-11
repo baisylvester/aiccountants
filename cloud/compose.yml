@@ -33,7 +33,7 @@ services:
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN}
-      ACME_EMAIL: ${ACME_EMAIL:?Missing certificate contact}
+      ACME_EMAIL: ${ACME_EMAIL:-}
     ports: ['80:80', '443:443']
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

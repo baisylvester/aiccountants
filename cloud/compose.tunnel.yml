@@ -1,0 +1,28 @@
+# Cloudflare Tunnel edge (EDGE=cloudflare-tunnel in cloud.env; launch.sh adds this file).
+# Cloudflare terminates HTTPS and cloudflared dials out to it, so the VM publishes no ports.
+# Caddy stays as the internal hop that limits request bodies and sets the trusted client IP.
+services:
+  proxy:
+    ports: !reset []
+    volumes: !override
+      - ./Caddyfile.tunnel:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  cloudflared:
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:latest}
+    restart: unless-stopped
+    # The token comes from the environment, never argv, so it does not show in `ps`.
+    command: [tunnel, --no-autoupdate, run]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Run cloud/launch.sh set-secret CLOUDFLARE_TUNNEL_TOKEN}
+    networks: [edge]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+    depends_on:
+      proxy: { condition: service_started }

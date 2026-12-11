@@ -15,6 +15,14 @@ const legacyKeyPath=resolve(cloud,'backup-legacy-key.txt');
 const legacyMagic=Buffer.from('AICCBK01');
 const magic=Buffer.from('AICCBK02');
 const secretKeys=['POSTGRES_PASSWORD','APP_DB_PASSWORD','MIGRATION_DB_PASSWORD','REDIS_PASSWORD','APP_SETUP_TOKEN'];
+export const edges=['caddy','cloudflare-tunnel'];
+// Values an operator may enter with set-secret (typed at a hidden prompt, never as an argument).
+export const settableSecrets=['CLOUDFLARE_TUNNEL_TOKEN','ANTHROPIC_API_KEY','QBO_CLIENT_SECRET','GOOGLE_CLIENT_SECRET','SLACK_CLIENT_SECRET'];
+const edgeOf=config=>config.EDGE||'caddy';
+const tunnelTokenValid=token=>{
+  // A remotely managed tunnel token is base64 JSON holding the account tag, tunnel id and secret.
+  try{const v=JSON.parse(Buffer.from(token,'base64').toString('utf8'));return /^[0-9a-f]{32}$/i.test(v.a)&&/^[0-9a-f-]{36}$/i.test(v.t)&&typeof v.s==='string'&&v.s.length>=32;}catch{return false;}
+};
 const tokenKeyValid=key=>/^[A-Za-z0-9+/]{43}=$/.test(key)&&Buffer.from(key,'base64').length===32;
 export function parseConfig(text){
   const result={};
@@ -38,9 +46,9 @@ export function generateBackupKeyPair(){
   const {publicKey,privateKey}=generateKeyPairSync('x25519');
   return {publicKey:publicKey.export({format:'jwk'}).x,privateKeyPem:privateKey.export({format:'pem',type:'pkcs8'})};
 }
-export function generateConfig({domain,email,mode='demo',release,backupPublicKey=generateBackupKeyPair().publicKey}){
+export function generateConfig({domain,email='',mode='demo',edge='caddy',release,backupPublicKey=generateBackupKeyPair().publicKey}){
   /** @type {Record<string,string>} */
-  const config={DOMAIN:domain?.toLowerCase(),ACME_EMAIL:email,AICC_RELEASE:release,WEB_IMAGE_REF:'',WORKER_IMAGE_REF:'',RUNNER_MODE:mode};
+  const config={DOMAIN:domain?.toLowerCase(),EDGE:edge,ACME_EMAIL:email,CLOUDFLARE_TUNNEL_TOKEN:'',AICC_RELEASE:release,WEB_IMAGE_REF:'',WORKER_IMAGE_REF:'',RUNNER_MODE:mode};
   for(const key of secretKeys)config[key]=randomBytes(32).toString('base64url');
   config.TOKEN_ENCRYPTION_KEY=randomBytes(32).toString('base64');
   config.TOKEN_ENCRYPTION_PREVIOUS_KEYS='';
@@ -51,7 +59,11 @@ export function generateConfig({domain,email,mode='demo',release,backupPublicKey
 export function validateConfig(config,{requireLiveCredentials=true}={}){
   const errors=[];
   if(!domainValid(config.DOMAIN))errors.push('DOMAIN must be a real public DNS hostname, without a scheme or port.');
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.ACME_EMAIL||''))errors.push('ACME_EMAIL must be a certificate contact email.');
+  const edge=edgeOf(config);
+  if(!edges.includes(edge))errors.push('EDGE must be caddy or cloudflare-tunnel.');
+  if((edge==='caddy'||config.ACME_EMAIL)&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.ACME_EMAIL||''))errors.push('ACME_EMAIL must be a certificate contact email.');
+  if(edge==='cloudflare-tunnel'&&config.CLOUDFLARE_TUNNEL_TOKEN&&!tunnelTokenValid(config.CLOUDFLARE_TUNNEL_TOKEN))errors.push('CLOUDFLARE_TUNNEL_TOKEN is not a Cloudflare tunnel token. Copy it again from the tunnel\'s install command.');
+  if(requireLiveCredentials&&edge==='cloudflare-tunnel'&&!config.CLOUDFLARE_TUNNEL_TOKEN)errors.push('CLOUDFLARE_TUNNEL_TOKEN is missing. Run: bash cloud/launch.sh set-secret CLOUDFLARE_TUNNEL_TOKEN');
   if(!/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/.test(config.AICC_RELEASE||''))errors.push('AICC_RELEASE must be a specific release version.');
   if(!['demo','live'].includes(config.RUNNER_MODE))errors.push('RUNNER_MODE must be demo or live.');
   for(const key of secretKeys)if(!/^[a-zA-Z0-9_-]{40,}$/.test(config[key]||''))errors.push(`${key} must be generated securely; run init for a fresh installation.`);
@@ -139,18 +151,26 @@ async function load(){return parseConfig(await readFile(configPath,'utf8'));}
 async function main(){
   const [command,...args]=process.argv.slice(2);
   if(command==='init'){
-    const options={};for(let i=0;i<args.length;i+=2){if(!['--domain','--email','--mode'].includes(args[i])||!args[i+1])throw new Error('Use init --domain DOMAIN --email EMAIL [--mode demo|live].');options[args[i].slice(2)]=args[i+1];}
+    const options={};for(let i=0;i<args.length;i+=2){if(!['--domain','--email','--mode','--edge'].includes(args[i])||!args[i+1])throw new Error('Use init --domain DOMAIN (--email EMAIL | --edge cloudflare-tunnel) [--mode demo|live].');options[args[i].slice(2)]=args[i+1];}
     const release=JSON.parse(await readFile(packagePath,'utf8')).version;
     if(await exists(privateKeyPath))throw new Error('cloud/backup-private-key.pem already exists; refusing to overwrite it.');
     const pair=generateBackupKeyPair();
     const config=generateConfig({...options,release,backupPublicKey:pair.publicKey});await writeFile(configPath,serializeConfig(config),{flag:'wx',mode:0o600});
     await writeFile(privateKeyPath,pair.privateKeyPem,{flag:'wx',mode:0o600});
-    console.log(`Created cloud/cloud.env for https://${config.DOMAIN} (${config.RUNNER_MODE}). Secrets were not printed.`);
+    console.log(`Created cloud/cloud.env for https://${config.DOMAIN} (${config.RUNNER_MODE}, ${config.EDGE}). Secrets were not printed.`);
+    if(config.EDGE==='cloudflare-tunnel')console.log('Next: bash cloud/launch.sh set-secret CLOUDFLARE_TUNNEL_TOKEN');
     console.log(`Created cloud/backup-private-key.pem: the only key that can open backups. ${moveOffVm}`);return;
   }
   const config=await load();
+  if(command==='set-secret'){
+    const name=args[0];if(!settableSecrets.includes(name))throw new Error(`set-secret accepts: ${settableSecrets.join(', ')}.`);
+    const value=(await readStdin()).trim();if(!value)throw new Error('No value was entered; nothing changed.');
+    if(/[\s$#'"\\`]/.test(value))throw new Error('The value contains whitespace or quoting characters; nothing changed.');
+    if(name==='CLOUDFLARE_TUNNEL_TOKEN'&&!tunnelTokenValid(value))throw new Error('That is not a Cloudflare tunnel token; nothing changed.');
+    await writeFile(configPath,serializeConfig({...config,[name]:value}),{mode:0o600});console.log(`Saved ${name} in cloud/cloud.env. The value was not printed.`);return;
+  }
   if(command==='value'){
-    if(!['DOMAIN','AICC_RELEASE','APP_SETUP_TOKEN'].includes(args[0]))throw new Error('This value is not exposed by the command.');console.log(config[args[0]]);return;
+    if(!['DOMAIN','EDGE','AICC_RELEASE','APP_SETUP_TOKEN'].includes(args[0]))throw new Error('This value is not exposed by the command.');console.log(config[args[0]]);return;
   }
   if(command==='release'){
     const release=JSON.parse(await readFile(packagePath,'utf8')).version;config.AICC_RELEASE=release;
@@ -185,11 +205,11 @@ async function main(){
   }
   if(command==='check'){
     for(const file of [privateKeyPath,legacyKeyPath])if(await exists(file))console.error(`Warning: cloud/${file.split(/[\\/]/).pop()} is still on this VM. ${moveOffVm}`);
-    console.log(`Configuration valid: https://${config.DOMAIN}; release ${config.AICC_RELEASE}; mode ${config.RUNNER_MODE}.`);return;
+    console.log(`Configuration valid: https://${config.DOMAIN} via ${edgeOf(config)}; release ${config.AICC_RELEASE}; mode ${config.RUNNER_MODE}.`);return;
   }
   if(command==='probe'){
     let reason='';for(let i=0;i<36;i++){try{console.log(`Passed: HTTPS, matching web/worker release, readiness, sign-in and signup at ${await probe(config)}.`);return;}catch(error){reason=error.message;await new Promise(r=>setTimeout(r,5000));}}
-    throw new Error(`Public verification failed: ${reason}. Check DNS, ports 80/443, certificate issuance and service logs.`);
+    throw new Error(`Public verification failed: ${reason}. ${edgeOf(config)==='cloudflare-tunnel'?'Check the tunnel\'s public hostname (service http://proxy:80), cloudflared logs and service logs.':'Check DNS, ports 80/443, certificate issuance and service logs.'}`);
   }
   throw new Error('Unknown cloud configuration command.');
 }

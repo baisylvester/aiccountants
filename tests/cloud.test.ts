@@ -21,6 +21,17 @@ describe('cloud launch boundaries',()=>{
     expect(()=>parseConfig('DOMAIN=ok.org\nDOMAIN=other.org')).toThrow('Duplicate');
     expect(()=>parseConfig('DOMAIN=$(command)')).toThrow('Unsupported');
   });
+  it('supports a Cloudflare Tunnel edge without a certificate email and requires its token to launch',()=>{
+    const tunnel=generateConfig({domain:'accounts.acme-demo.org',edge:'cloudflare-tunnel',release:appVersion});
+    expect(tunnel.EDGE).toBe('cloudflare-tunnel');expect(tunnel.ACME_EMAIL).toBe('');expect(validateConfig(tunnel,{requireLiveCredentials:false})).toEqual([]);
+    expect(validateConfig(tunnel).join(' ')).toContain('set-secret CLOUDFLARE_TUNNEL_TOKEN');
+    const token=Buffer.from(JSON.stringify({a:'0'.repeat(32),t:'00000000-0000-4000-8000-000000000000',s:randomBytes(32).toString('base64')})).toString('base64');
+    expect(validateConfig({...tunnel,CLOUDFLARE_TUNNEL_TOKEN:token})).toEqual([]);
+    expect(validateConfig({...tunnel,CLOUDFLARE_TUNNEL_TOKEN:'not-a-token'}).join(' ')).toContain('not a Cloudflare tunnel token');
+    expect(validateConfig({...fresh(),ACME_EMAIL:''}).join(' ')).toContain('ACME_EMAIL');
+    expect(validateConfig({...fresh(),EDGE:'nginx'}).join(' ')).toContain('EDGE');
+    const {EDGE:_e,...legacy}=fresh();expect(validateConfig(legacy)).toEqual([]);
+  });
   it('seals backups to a public key and refuses a wrong key or modified file',async()=>{
     const dir=await mkdtemp(path.join(tmpdir(),'aicc-backup-'));const pair=generateBackupKeyPair();const key={privateKeyPem:pair.privateKeyPem};const data=Buffer.from('private synthetic database and configuration');
     try{

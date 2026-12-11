@@ -5,6 +5,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 ENV_FILE="$ROOT/cloud/cloud.env"
 COMPOSE=(docker compose --project-name aiccountants-cloud --env-file "$ENV_FILE" -f "$ROOT/cloud/compose.yml")
+EDGE_SERVICES=(proxy)
 TOOLS_IMAGE=node:24-bookworm-slim
 helper() {
   # -e NAME passes the value from this shell only when set (legacy backup recovery), never via argv.
@@ -13,6 +14,18 @@ helper() {
     "$TOOLS_IMAGE" node cloud/config.mjs "$@"
 }
 compose() { "${COMPOSE[@]}" "$@"; }
+# EDGE=cloudflare-tunnel adds the cloudflared service and drops Caddy's public ports.
+select_edge() {
+  if [[ "$(sed -n 's/^EDGE=//p' "$ENV_FILE")" == cloudflare-tunnel ]]; then
+    COMPOSE+=(-f "$ROOT/cloud/compose.tunnel.yml"); EDGE_SERVICES=(proxy cloudflared)
+  fi
+}
+# Reads a secret at a hidden prompt (or from a pipe) and hands it to the helper on stdin.
+set_secret() {
+  local value
+  if [[ -t 0 ]]; then read -rsp "Paste $1 (input hidden), then press Enter: " value; echo >&2; else value="$(cat)"; fi
+  printf '%s' "$value" | helper set-secret "$1"
+}
 preflight() {
   command -v docker >/dev/null || { echo 'Install Docker Engine and the Compose plugin first.' >&2; exit 1; }
   docker info >/dev/null 2>&1 || { echo 'Docker is unavailable to this user. Start Docker or use your authorized Docker account.' >&2; exit 1; }
@@ -21,7 +34,7 @@ preflight() {
 diagnostics() {
   mkdir -p cloud/diagnostics
   local target="cloud/diagnostics/$(date -u +%Y%m%dT%H%M%SZ).log"
-  { compose ps --all; compose logs --no-color --tail 100 launcher worker postgres redis proxy; } >"$target" 2>&1 || true
+  { compose ps --all; compose logs --no-color --tail 100 launcher worker postgres redis "${EDGE_SERVICES[@]}"; } >"$target" 2>&1 || true
   echo "Deployment stopped. Private diagnostics saved in $target. Existing volumes were preserved." >&2
 }
 backup() (
@@ -40,6 +53,9 @@ usage() {
   cat <<'TEXT'
 AIccountants Linux VM launcher
   bash cloud/launch.sh init --domain YOUR_DOMAIN --email YOUR_EMAIL [--mode demo|live]
+  bash cloud/launch.sh init --domain YOUR_DOMAIN --edge cloudflare-tunnel [--mode demo|live]
+  bash cloud/launch.sh set-secret NAME  Enter CLOUDFLARE_TUNNEL_TOKEN, ANTHROPIC_API_KEY or a
+                                       provider client secret at a hidden prompt
   bash cloud/launch.sh deploy --build   Build on this VM and launch/update
   bash cloud/launch.sh deploy --pull    Pull configured release images and launch/update
   bash cloud/launch.sh deploy --loaded  Launch app images previously imported with docker load
@@ -63,9 +79,11 @@ esac
 preflight
 if [[ "$command" == init ]]; then helper init "$@"; exit; fi
 [[ -f "$ENV_FILE" ]] || { echo 'Run init first. Do not copy your local .env to a fresh cloud installation.' >&2; exit 1; }
+select_edge
 case "$command" in
   check) helper check; compose config --quiet;;
   token) helper value APP_SETUP_TOKEN;;
+  set-secret) [[ $# == 1 ]] || { usage; exit 1; }; set_secret "$1";;
   status) compose ps --all; helper probe;;
   logs) compose logs --no-color --tail 100;;
   stop) compose stop;;
@@ -95,20 +113,20 @@ case "$command" in
     if [[ "$1" == --build ]]; then
       helper release --local
       compose build launcher worker
-      compose pull postgres redis proxy
+      compose pull postgres redis "${EDGE_SERVICES[@]}"
     elif [[ "$1" == --pull ]]; then
-      compose pull launcher worker postgres redis proxy
+      compose pull launcher worker postgres redis "${EDGE_SERVICES[@]}"
     else
-      compose pull postgres redis proxy
+      compose pull postgres redis "${EDGE_SERVICES[@]}"
     fi
     # Pause writers and save the old database before any new migration executes.
     if [[ -n "$(compose ps --status running -q postgres)" ]]; then
-      compose stop proxy launcher worker
+      compose stop "${EDGE_SERVICES[@]}" launcher worker
       backup
     fi
     compose up -d --wait --wait-timeout 120 postgres redis
     compose run --rm --no-deps migrate
-    compose up -d --no-build --wait --wait-timeout 240 worker launcher proxy
+    compose up -d --no-build --wait --wait-timeout 240 worker launcher "${EDGE_SERVICES[@]}"
     helper probe
     echo 'Launch completed. Retrieve the first-owner token locally with: bash cloud/launch.sh token'
     ;;

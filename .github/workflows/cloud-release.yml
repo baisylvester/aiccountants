@@ -25,6 +25,9 @@ jobs:
           docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml config --quiet
           docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml build launcher worker
           docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml run --rm --no-deps proxy caddy validate --config /etc/caddy/Caddyfile
+          # Cloudflare Tunnel edge: the override must merge and its Caddyfile must parse.
+          CLOUDFLARE_TUNNEL_TOKEN=ci-placeholder docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.tunnel.yml config --quiet
+          docker run --rm -e DOMAIN=accounts.ci-aiccountants.org -v "$PWD/cloud/Caddyfile.tunnel:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
           docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml up -d --wait postgres redis
           docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml run --rm --no-deps migrate
           docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml up -d --no-build --wait --wait-timeout 180 worker launcher proxy

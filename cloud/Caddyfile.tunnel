@@ -1,0 +1,15 @@
+# Behind Cloudflare Tunnel: HTTPS ends at Cloudflare and cloudflared forwards plain HTTP.
+# No host port is published, so only cloudflared can reach this listener. Cloudflare's
+# edge overwrites CF-Connecting-IP with the real visitor address, which makes it safe
+# to pass on as the trusted client-address header.
+http://{$DOMAIN} {
+    encode zstd gzip
+    request_body {
+        max_size 32KB
+    }
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy launcher:8080 {
+        header_up X-AICC-Client-IP {http.request.header.CF-Connecting-IP}
+    }
+    # Access logs are deliberately disabled: OAuth callback URLs contain codes.
+}
