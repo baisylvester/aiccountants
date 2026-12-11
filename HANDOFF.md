@@ -1,76 +1,103 @@
-# Handoff: AIccountants launcher — Docker image and cloud deploy
+# Handoff: AIccountants free demo deploy (Hugging Face Space + Neon)
 
-For: Codex. From: Claude Code session, 2026-12-09.
-Working folder: `C:\Users\PC2\Documents\GitHub\aiccountants-launcher` (not yet a git repo).
+From: Claude Code session, 2026-12-11.
+Repo: `C:\Users\PC2\Documents\GitHub\aiccountants-launcher`, remote `origin` =
+https://github.com/baisylvester/aiccountants (**public**), branch `main`.
+The previous handoff (static launcher image, 2026-12-09) is out of date; it stays in git history.
 
-## Context you need
+## Goal
 
-- The launcher is a **Claude artifact**: https://claude.ai/artifact/NaXtRxcQcz5fU8K1LEA5Gs
-  (slug `aebe7dab-2e7f-44ae-bc38-114d2b4cb240`). That live page is the only place agents
-  can be launched. It gets the Claude Code Remote connector, its database (run history,
-  photos, task IDs) and desktop-app install from claude.ai's `window.claude` runtime.
-- This folder is a **static copy** of that page for cloud hosting. Off claude.ai the page
-  shows "Not connected" and an **Open in Claude ↗** button linking to the live artifact.
-  That is the intended behaviour. Do not try to make the hosted copy launch agents, call
-  connectors, or fake `window.claude`.
-- `site/index.html` is byte-identical to artifact version `1796788090-d76a`
-  (sha256 starts `4996e33ee2d579f1`, 199,959 bytes). Treat it as generated: do not edit it
-  by hand. Changes to the page are made on the artifact, then copied here.
+The user wants the app running **fully in the cloud, at no cost, with no payment card**, and a
+link they can open. Agreed target: a public **Hugging Face Docker Space** (web app, worker and
+Redis in one container) plus a free **Neon** Postgres. **Demo mode only** (synthetic data, no
+Anthropic or QuickBooks calls).
 
-## What already exists (verified)
+Rejected along the way, so don't offer them again: Hetzner and Oracle (both need a card),
+Cloudflare-only hosting (the worker needs paid Containers), Railway (trial only), and running it
+on this PC (the user wants everything in the cloud). The Cloudflare account has **no domains**,
+so the Cloudflare Tunnel mode can't be used yet either.
 
-| File | Purpose |
+## State
+
+| Item | Status |
 |---|---|
-| `Dockerfile` | `nginxinc/nginx-unprivileged:1.27-alpine`, non-root, listens on **8080**, HEALTHCHECK on `/healthz` |
-| `nginx.conf` | SPA fallback to `index.html`, gzip, `no-cache`, nosniff / Referrer-Policy / X-Frame-Options, `/healthz` → `ok` |
-| `docker-compose.yml` | Local run, host port **8100** → 8080 (8099 is taken by another local server; leave it alone) |
-| `.dockerignore` | Allow-list: Dockerfile, nginx.conf, site/ |
-| `README.md` | Run and deploy notes |
+| `space/Dockerfile`, `space/start.sh`, `space/deploy.mjs`, README section | Committed: `969cd4f`, then fix `1ee31d2` |
+| Local test of the Space image | **Passed** on 2026-12-11: built `-f space/Dockerfile`, ran against a throwaway `postgres:17-alpine`, `/api/ready` all true, `node scripts/smoke.mjs` passed (all 10 workflows, queue, verification, exports, auth). Test containers removed. |
+| Push to GitHub | `969cd4f` and `1ee31d2` are **local only** (`main` is 2 ahead of `origin`). Ask the user before pushing. |
+| Neon | Project `aiccountants` created on the user's free plan, AWS US East 1, project id `odd-shape-24361373`. Its database is still empty; the migrations run when the Space starts. |
+| Hugging Face Space | **Not created.** The deploy script has never got past the token prompt. |
+| Live link | None yet. It will be `https://<hf-username>-aiccountants.hf.space/signup`. |
 
-Verified on 2026-12-09: `docker compose up -d --build` succeeds; `GET /` → 200, 199,959 B;
-`GET /healthz` → `ok`; headers present; in a browser the page shows "Not connected" with
-the Open in Claude link visible and no console errors. Container `aiccountants-launcher`
-is currently running.
+Earlier commits on `origin/main` from the same day:
+- `7662367` hardened token encryption, backups and the agent boundary.
+- `d4956d6` added the Cloudflare Tunnel edge to `cloud/`. CI passed for `7662367`; the `d4956d6` run was queued when last checked.
 
-## Tasks for you
+## The blocker, and the next step
 
-1. **Put it under version control.**
-   - `git init`, add a `.gitignore` (OS/editor junk only), commit all files with a clear message.
-   - Ask the user before creating or pushing to any remote. Do not choose a GitHub org/repo name yourself.
-2. **Re-verify the image** from a clean build: `docker compose build --no-cache`, `docker compose up -d`,
-   then check `http://localhost:8100/` (200, same byte size as `site/index.html`) and `/healthz` (`ok`).
-   Confirm `docker inspect` shows a healthy status after ~30 s.
-3. **Deploy to the cloud — only after the user names the target.** Ask which provider
-   (e.g. Google Cloud Run, Azure Container Apps, AWS App Runner/ECS, Fly.io) and which
-   project/registry/region. Then:
-   - Build and tag for that registry, push, deploy with container port **8080**, public HTTP,
-     min instances 0–1, a small memory size (128–256 MiB is plenty).
-   - Set the platform health check to `GET /healthz`.
-   - Report the public URL and confirm it serves the page and the Open in Claude link.
-   - Do not create billing accounts, new cloud projects, or IAM changes without the user's explicit yes.
-   - Never put credentials in the repo, the Dockerfile, or the handoff.
-4. *(Optional, ask first)* Add a CI workflow that builds the image on push and runs the
-   `/healthz` check. No deploy step unless the user asks for one.
+`node space/deploy.mjs` failed twice with "That does not look like a Hugging Face token".
+1. **Probable cause:** the terminal wraps pasted text in bracketed-paste escape codes, and the
+   hidden prompt kept them. Fixed in `1ee31d2`: the prompt now strips escape sequences and
+   control characters, and the error says how many characters arrived and whether they start
+   with `hf_`.
+   The raw-mode prompt also never received Enter in the desktop app's terminal panel, so
+   `space/deploy.ps1` now reads both values with PowerShell's masked `Read-Host -AsSecureString`
+   and passes them to `deploy.mjs` in process-only environment variables.
+2. **Next:** the **user** runs `powershell -ExecutionPolicy Bypass -File C:\Users\PC2\Documents\GitHub\aiccountants-launcher\space\deploy.ps1`
+   and pastes, at the masked prompts:
+   - a **new** Hugging Face **Write** token (`hf_…`),
+   - the Neon connection string (`postgresql://…`; from Neon **Connect**, with pooling turned off).
+3. The script creates the public Space, sets the secrets and variables, pushes the code, waits
+   until the Space is RUNNING and `/api/ready` reports ready, then prints the link and the
+   first-owner setup token **in the user's terminal only**.
+4. If it fails, ask the user for the **error line only**; it contains no secrets. Build or runtime
+   errors are in the Space's **Logs** tab.
+5. After success, check `https://<space-host>/healthz`, `/api/ready` and `/api/bootstrap`
+   (expect mode `demo`), then give the user the `/signup` link.
 
-## Out of scope for Codex (needs Claude with the artifact tools, or the user)
+## Credential rules (important)
 
-- Updating `site/index.html` from the artifact: needs Claude's artifact `read_file` tool.
-  When the artifact changes, the user asks Claude to refresh the copy, then you rebuild.
-- Anything about agents actually running: Claude Code Remote task creation, connector
-  permissions, QuickBooks/Slack connectors, real entity names in the Entity dropdown.
-- Ten obsolete cloud scheduled tasks created over the HTTP API on 2026-12-09
-  (names end "- AIccountants launcher"; e.g. `trig_01UxkhbJVJ2vT1XRGzNLfK46`) cannot be
-  fired by the page. The user removes them under Routines at claude.ai/code. Don't touch them.
+- The user has pasted credentials into the chat several times: an Anthropic key (`sk-ant-usr-…`,
+  twice) and two Hugging Face tokens. **Never use, store or repeat a credential that arrives in
+  chat.** Tell the user it is exposed and should be revoked, and point them to the hidden prompt.
+  The agent never types tokens into fields or prompts on the user's behalf.
+- Exposed and still to revoke **by the user**: the Anthropic key (Anthropic Console → API Keys)
+  and both Hugging Face tokens pasted in chat (HF → Settings → Access Tokens).
+- `deploy.mjs` keeps the generated `TOKEN_ENCRYPTION_KEY` and `APP_SETUP_TOKEN` in
+  `%USERPROFILE%\.aiccountants\aiccountants.json`, outside the repo, so redeploys reuse them.
+  Never commit that file or print it into chat.
+- The SSH key `C:\Users\PC2\.ssh\aiccountants_vm` (ed25519, no passphrase) was made for a VM
+  plan that was dropped. It is unused, and deleting it is up to the user.
 
-## Open status (for the user, not blocking you)
+## How the Space build works (for debugging)
 
-- First real launch (Connie, the Controller) from the live artifact has not been confirmed
-  yet. The page now creates each agent's task on that agent's first Run.
-- QuickBooks and Slack are not connected to the account, so agent runs will stop at those steps.
+- **What the script pushes:** `deploy.mjs` runs `git archive HEAD`, so only committed files go
+  up. It adds a Space card `README.md` (`sdk: docker`, `app_port: 7860`) and copies
+  `space/Dockerfile` to the root. It force-pushes to `huggingface.co/spaces/<user>/aiccountants`.
+  The token travels in an `http.extraHeader` taken from the environment, never on the command line.
+- **Startup (`start.sh`):**
+  - checks that the `DATABASE_URL`, `TOKEN_ENCRYPTION_KEY` and `APP_SETUP_TOKEN` secrets exist,
+  - sets `APP_URL` from the variable, or else from `https://$SPACE_HOST`,
+  - starts Redis on 127.0.0.1 with a new password each boot and no persistence,
+  - runs `scripts/migrate.ts`, then the worker and Next on port 7860,
+  - exits on the first process death so the Space restarts.
+- **Client IP:** `TRUST_PROXY_CLIENT_IP` stays off, because the host doesn't set
+  `X-AICC-Client-IP`. Per-email lockout still applies.
+- **Embedding:** the app sends `X-Frame-Options: DENY` and `frame-ancestors 'none'`, so the
+  embedded view on huggingface.co stays blank. Use the direct `*.hf.space` address. Don't
+  loosen these headers.
+- **Free-tier limits:** the Space sleeps after about 48 hours idle. Neon's free compute scales
+  to zero, so the first request can be slow.
+
+## Out of scope / don't
+
+- Don't switch to live mode, add `ANTHROPIC_API_KEY`, or connect QuickBooks on this host. It's
+  for the demo only, because it lacks the VM stack's isolation and sealed backups.
+- Don't create paid resources, accounts or billing, or push to GitHub, without the user's explicit yes.
+- The production path stays `cloud/launch.sh` on a VM (Caddy or Cloudflare Tunnel), once the
+  user has a paid host and, for the tunnel, a domain on Cloudflare.
 
 ## Done means
 
-- Folder is a git repo with one clean commit (and a remote only if the user approved one).
-- Clean rebuild verified locally (page 200 + `/healthz` ok + container healthy).
-- If the user named a cloud target: deployed, public URL reported, health check passing.
-- A short report to the user listing exactly what was created (repo, image tag, service, URL).
+The user has a working `https://…hf.space/signup` link, created the first owner with the setup
+token from their terminal, and a demo review runs end to end. The user has also been reminded to
+revoke the exposed keys.

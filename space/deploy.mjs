@@ -23,6 +23,10 @@ if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(spaceName)) throw new Error('Inval
 const stateDir = path.join(homedir(), '.aiccountants');
 const statePath = path.join(stateDir, `${spaceName}.json`);
 
+// space/deploy.ps1 collects both values with PowerShell's masked Read-Host and hands them over
+// in these process-only environment variables; they are removed after the first read.
+function fromEnvironment(name) { const value = process.env[name]; delete process.env[name]; return value?.trim() || ''; }
+
 function askHidden(question) {
   return new Promise((resolve) => {
     const { stdin, stdout } = process;
@@ -86,7 +90,7 @@ async function main() {
   if (run('git', ['-C', root, 'status', '--porcelain', '--', 'space', 'Dockerfile', 'package.json', 'server', 'worker', 'app', 'db']).trim())
     console.warn('Note: uncommitted changes are not deployed. Only the committed HEAD is published.');
 
-  const token = await askHidden('Hugging Face write token (input hidden): ');
+  const token = fromEnvironment('AICC_HF_TOKEN') || await askHidden('Hugging Face write token (input hidden): ');
   if (!/^hf_[A-Za-z0-9]{20,}$/.test(token)) throw new Error(`That does not look like a Hugging Face token: got ${token.length} characters, ${token.startsWith('hf_') ? 'starting with hf_' : 'not starting with hf_'}. Copy it with the token's Copy button.`);
   const who = await hf(token, 'GET', '/whoami-v2');
   if (!who.ok) throw new Error('Hugging Face rejected the token.');
@@ -113,7 +117,7 @@ async function main() {
 
   const secrets = [['TOKEN_ENCRYPTION_KEY', state.TOKEN_ENCRYPTION_KEY], ['APP_SETUP_TOKEN', state.APP_SETUP_TOKEN]];
   if (!state.databaseSet || args.includes('--set-database')) {
-    const database = await askHidden('Neon connection string (input hidden): ');
+    const database = fromEnvironment('AICC_NEON_URL') || await askHidden('Neon connection string (input hidden): ');
     if (!/^postgres(ql)?:\/\/[^\s]+@[^\s/]+\/[^\s]+$/.test(database)) throw new Error('That is not a postgresql:// connection string.');
     secrets.push(['DATABASE_URL', /[?&]sslmode=/.test(database) ? database : `${database}${database.includes('?') ? '&' : '?'}sslmode=require`]);
   }
