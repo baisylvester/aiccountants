@@ -1,0 +1,50 @@
+name: Build portable cloud release (no deployment)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - name: Configure disposable cloud smoke stack
+        run: node cloud/config.mjs init --domain accounts.ci-aiccountants.org --email ci@ci-aiccountants.org --mode demo
+      - name: Build, validate proxy, migrate, and launch private cloud stack
+        run: |
+          docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml config --quiet
+          docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml build launcher worker
+          docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml run --rm --no-deps proxy caddy validate --config /etc/caddy/Caddyfile
+          docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml up -d --wait postgres redis
+          docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml run --rm --no-deps migrate
+          docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml up -d --no-build --wait --wait-timeout 180 worker launcher proxy
+      - name: Test all roles through the proxy and restricted database user
+        run: |
+          token="$(node cloud/config.mjs value APP_SETUP_TOKEN)"
+          echo "::add-mask::$token"
+          APP_SETUP_TOKEN="$token" APP_URL=http://localhost:8100 RUNNER_MODE=demo AICC_E2E_DISPOSABLE=1 node scripts/smoke.mjs
+      - name: Exercise encrypted backup
+        run: bash cloud/launch.sh backup
+      - name: Create source and app-image release archives
+        run: node scripts/package-cloud.mjs --output release --with-images
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AIccountants-cloud-linux-amd64
+          path: release/
+          retention-days: 14
+      - name: Diagnostics on failure
+        if: failure()
+        run: docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml logs --no-color --tail 80
+      - name: Remove disposable CI stack
+        if: always()
+        run: docker compose --env-file cloud/cloud.env -f cloud/compose.yml -f cloud/compose.ci.yml down --volumes

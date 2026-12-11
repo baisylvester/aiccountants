@@ -1,0 +1,12 @@
+# Disposable CI only: HTTP on loopback; production compose.yml always uses HTTPS.
+services:
+  proxy:
+    ports: !override ['127.0.0.1:8100:80']
+    volumes:
+      - ./Caddyfile.ci:/etc/caddy/Caddyfile:ro
+  launcher:
+    environment:
+      APP_URL: http://localhost:8100
+  worker:
+    environment:
+      APP_URL: http://localhost:8100

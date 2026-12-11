@@ -1,0 +1,4 @@
+# Keep the generated artifact byte-identical on every platform.
+site/index.html -text
+*.sh text eol=lf
+cloud/Caddyfile text eol=lf

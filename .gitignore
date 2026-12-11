@@ -9,3 +9,20 @@ Desktop.ini
 *.swp
 *.swo
 *~
+
+# Application output and private local configuration
+node_modules/
+.next/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.agent-home/
+.data/
+*.log
+cloud/cloud.env
+cloud/backups/
+cloud/diagnostics/
+cloud/.backup-*/
+*.aiccbackup

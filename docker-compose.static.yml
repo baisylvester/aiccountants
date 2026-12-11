@@ -1,0 +1,9 @@
+# Optional preserved static artifact copy. Separate from the standalone app.
+services:
+  static:
+    build:
+      context: .
+      dockerfile: legacy/Dockerfile
+    image: aiccountants-launcher-static:latest
+    ports:
+      - "127.0.0.1:8102:8080"

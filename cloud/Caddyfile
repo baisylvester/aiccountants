@@ -1,0 +1,15 @@
+{
+    email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+    encode zstd gzip
+    request_body {
+        max_size 32KB
+    }
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy launcher:8080 {
+        header_up X-AICC-Client-IP {remote_host}
+    }
+    # Access logs are deliberately disabled: OAuth callback URLs contain codes.
+}

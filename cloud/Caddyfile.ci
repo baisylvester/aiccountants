@@ -1,0 +1,8 @@
+http://localhost {
+    request_body {
+        max_size 32KB
+    }
+    reverse_proxy launcher:8080 {
+        header_up X-AICC-Client-IP {remote_host}
+    }
+}
