@@ -9,6 +9,7 @@
     "start": "next start --hostname 0.0.0.0 --port 8080",
     "worker": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx worker/index.ts",
     "db:migrate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/migrate.ts",
+    "keys:reencrypt": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/reencrypt-tokens.ts",
     "setup:local": "node scripts/setup-local.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

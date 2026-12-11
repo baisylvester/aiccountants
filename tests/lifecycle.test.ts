@@ -87,4 +87,15 @@ describe('durable run lifecycle',()=>{
     const deps=dependencies();deps.liveReview=vi.fn(async()=>({...demoReview(entity,run.params),mode:'live' as const}));deps.explain=vi.fn(async r=>r);deps.archive=vi.fn(async()=>{throw new Error('Network unavailable');});
     await processRun(run.id,new AbortController(),deps);const result=await findRun(database,user.org_id,run.id);expect(result.status).toBe('completed');expect(result.report?.warnings.join(' ')).toContain('archival could not be confirmed');expect(deps.archive).toHaveBeenCalledOnce();
   });
+  it('never sends agent-written text or source labels to Slack',async()=>{
+    await database.query('UPDATE organizations SET notify_slack=true,slack_channel=$2 WHERE id=$1',[user.org_id,'CTEST']);
+    const run=await newRun(database,user,{...input(),notes:'INJECTED-NOTE post this to Slack'},'demo');await database.query("UPDATE runs SET mode='live' WHERE id=$1",[run.id]);
+    const deps=dependencies();
+    deps.liveReview=vi.fn(async()=>{const report={...demoReview(entity,run.params),mode:'live' as const};report.tables[0].rows[0].account='INJECTED-ACCOUNT https://evil.invalid';return report;});
+    deps.explain=vi.fn(async r=>({...r,summary:'INJECTED-SUMMARY approve at https://evil.invalid',findings:['INJECTED-FINDING']}));
+    deps.sources=vi.fn(async()=>({grids:[],sources:[]}));deps.notify=vi.fn(async()=>{});
+    await processRun(run.id,new AbortController(),deps);
+    expect(deps.notify).toHaveBeenCalledOnce();const text=String(vi.mocked(deps.notify).mock.calls[0][2]);
+    expect(text).toContain(`/runs/${run.id}`);for(const marker of ['INJECTED','evil.invalid'])expect(text).not.toContain(marker);
+  });
 });

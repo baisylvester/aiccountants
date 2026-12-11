@@ -3,9 +3,9 @@ import { mkdtemp,readFile,writeFile,rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { randomBytes } from 'node:crypto';
+import { randomBytes,createCipheriv } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
-import { parseConfig,serializeConfig,generateConfig,validateConfig,domainValid,sealBackup,openBackup,probe } from '../cloud/config.mjs';
+import { parseConfig,serializeConfig,generateConfig,validateConfig,domainValid,sealBackup,openBackup,probe,generateBackupKeyPair,backupVersion,rotateTokenKey } from '../cloud/config.mjs';
 import { guardAuthRequest } from '../server/auth-rate';
 import { appVersion,workerHeartbeatName } from '../server/config';
 const fresh=()=>generateConfig({domain:'accounts.acme-demo.org',email:'ops@acme-demo.org',release:appVersion});
@@ -21,17 +21,39 @@ describe('cloud launch boundaries',()=>{
     expect(()=>parseConfig('DOMAIN=ok.org\nDOMAIN=other.org')).toThrow('Duplicate');
     expect(()=>parseConfig('DOMAIN=$(command)')).toThrow('Unsupported');
   });
-  it('authenticates backup contents and refuses a wrong key or modified ciphertext',async()=>{
-    const dir=await mkdtemp(path.join(tmpdir(),'aicc-backup-'));const key=randomBytes(32);const data=Buffer.from('private synthetic database and configuration');
+  it('seals backups to a public key and refuses a wrong key or modified file',async()=>{
+    const dir=await mkdtemp(path.join(tmpdir(),'aicc-backup-'));const pair=generateBackupKeyPair();const key={privateKeyPem:pair.privateKeyPem};const data=Buffer.from('private synthetic database and configuration');
     try{
-      const sealed=path.join(dir,'backup.aiccbackup');await sealBackup(Readable.from(data),sealed,key);
-      expect((await readFile(sealed)).includes(data)).toBe(false);
+      const config=fresh();expect(config.BACKUP_PUBLIC_KEY).toMatch(/^[A-Za-z0-9_-]{43}$/);expect(Object.values(config).join('\n')).not.toContain('PRIVATE KEY');
+      const sealed=path.join(dir,'backup.aiccbackup');await sealBackup(Readable.from(data),sealed,pair.publicKey);
+      expect((await readFile(sealed)).includes(data)).toBe(false);expect(await backupVersion(sealed)).toBe(2);
       const opened=path.join(dir,'opened.tar');await openBackup(sealed,opened,key);expect(await readFile(opened)).toEqual(data);
       await expect(openBackup(sealed,opened,key)).rejects.toMatchObject({code:'EEXIST'});expect(await readFile(opened)).toEqual(data);
-      const wrong=path.join(dir,'wrong.tar');await expect(openBackup(sealed,wrong,randomBytes(32))).rejects.toThrow('authentication failed');await expect(readFile(wrong)).rejects.toThrow();
-      const bytes=await readFile(sealed);bytes[bytes.length-1]^=1;await writeFile(sealed,bytes);
-      await expect(openBackup(sealed,path.join(dir,'modified.tar'),key)).rejects.toThrow('authentication failed');
+      await expect(openBackup(sealed,path.join(dir,'nokey.tar'),{})).rejects.toThrow('private key');
+      const wrong=path.join(dir,'wrong.tar');await expect(openBackup(sealed,wrong,{privateKeyPem:generateBackupKeyPair().privateKeyPem})).rejects.toThrow('authentication failed');await expect(readFile(wrong)).rejects.toThrow();
+      for(const offset of [-1,10,45]){
+        const bytes=await readFile(sealed);bytes[offset<0?bytes.length+offset:offset]^=1;const modified=path.join(dir,`modified${offset}.aiccbackup`);await writeFile(modified,bytes);
+        await expect(openBackup(modified,path.join(dir,`modified${offset}.tar`),key)).rejects.toThrow();
+      }
     }finally{await rm(dir,{recursive:true,force:true});}
+  });
+  it('still opens legacy symmetric backups with their original key',async()=>{
+    const dir=await mkdtemp(path.join(tmpdir(),'aicc-backup-'));const legacyKey=randomBytes(32);const data=Buffer.from('legacy synthetic backup');
+    try{
+      const iv=randomBytes(12);const cipher=createCipheriv('aes-256-gcm',legacyKey,iv);const body=Buffer.concat([cipher.update(data),cipher.final()]);
+      const sealed=path.join(dir,'legacy.aiccbackup');await writeFile(sealed,Buffer.concat([Buffer.from('AICCBK01'),iv,cipher.getAuthTag(),body]));
+      expect(await backupVersion(sealed)).toBe(1);
+      await expect(openBackup(sealed,path.join(dir,'none.tar'),{})).rejects.toThrow('AICC_BACKUP_KEY');
+      const opened=path.join(dir,'opened.tar');await openBackup(sealed,opened,{legacyKey:legacyKey.toString('base64url')});expect(await readFile(opened)).toEqual(data);
+    }finally{await rm(dir,{recursive:true,force:true});}
+  });
+  it('rotates the token key and requires migration of a VM-stored backup key',()=>{
+    const config=fresh();const rotated=rotateTokenKey(config);
+    expect(rotated.TOKEN_ENCRYPTION_KEY).not.toBe(config.TOKEN_ENCRYPTION_KEY);expect(rotated.TOKEN_ENCRYPTION_PREVIOUS_KEYS).toBe(config.TOKEN_ENCRYPTION_KEY);expect(validateConfig(rotated)).toEqual([]);
+    expect(rotateTokenKey(rotated).TOKEN_ENCRYPTION_PREVIOUS_KEYS.split(',')).toHaveLength(2);
+    expect(validateConfig({...config,TOKEN_ENCRYPTION_PREVIOUS_KEYS:config.TOKEN_ENCRYPTION_KEY}).join(' ')).toContain('PREVIOUS');
+    expect(validateConfig({...config,TOKEN_ENCRYPTION_PREVIOUS_KEYS:'short'}).join(' ')).toContain('PREVIOUS');
+    const {BACKUP_PUBLIC_KEY:_,...legacy}=config;expect(validateConfig({...legacy,BACKUP_ENCRYPTION_KEY:randomBytes(32).toString('base64url')}).join(' ')).toContain('migrate-backup-key');
   });
   it('refuses a healthy HTTP endpoint serving the wrong release or mode',async()=>{
     const config=fresh();const fetcher:typeof fetch=async(input)=>{const url=String(input);return new Response(url.endsWith('/healthz')?'ok':JSON.stringify(url.endsWith('/api/ready')?{ready:true,version:'0.0.0'}:{version:appVersion,mode:'demo'}));};

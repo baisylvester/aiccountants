@@ -14,7 +14,7 @@ const position=args.indexOf('--output');if(position<0||!args[position+1])throw n
 const output=path.resolve(args[position+1]);await mkdir(output,{recursive:true});
 const stage=await mkdtemp(path.join(tmpdir(),'aicc-release-'));
 const allowed=['Dockerfile','.dockerignore','.gitignore','.gitattributes','.env.example','README.md','next.config.ts','next-env.d.ts','package.json','package-lock.json','tsconfig.json','vitest.config.ts','app','components','server','worker','db','public','scripts','cloud','docs','legacy','site','.github'];
-const excluded=new Set(['cloud.env','backups','diagnostics','node_modules','.next','.git','.data','.agent-home']);
+const excluded=new Set(['cloud.env','backup-private-key.pem','backup-legacy-key.txt','backups','diagnostics','node_modules','.next','.git','.data','.agent-home']);
 const files=[];
 async function copy(relative){
   const segments=relative.split('/');const name=segments.at(-1);
@@ -28,7 +28,7 @@ async function run(command,arguments_){await new Promise((resolve,reject)=>{cons
 async function digest(file){const hash=createHash('sha256');for await(const chunk of createReadStream(file))hash.update(chunk);return hash.digest('hex');}
 try{
   for(const relative of allowed)await copy(relative);
-  if(files.some(f=>f.path==='cloud/cloud.env'||f.path.includes('/backups/')||f.path==='.env'))throw new Error('Private configuration entered the release.');
+  if(files.some(f=>f.path==='cloud/cloud.env'||f.path.startsWith('cloud/backup-')||f.path.includes('/backups/')||f.path==='.env'))throw new Error('Private configuration entered the release.');
   const manifest={name:'AIccountants cloud source release',version,target:'Existing Linux VM with Docker Compose',containsCredentials:false,includesPrebuiltImages:withImages,files:files.sort((a,b)=>a.path.localeCompare(b.path))};
   await writeFile(path.join(stage,'RELEASE-MANIFEST.json'),JSON.stringify(manifest,null,2)+'\n');
   const archive=path.join(output,`AIccountants-Cloud-${version}.tar.gz`);

@@ -6,6 +6,7 @@ x-runtime: &runtime
   DATABASE_URL: postgresql://aicc_app:${APP_DB_PASSWORD:?Missing application DB password}@postgres:5432/aiccountants
   REDIS_URL: redis://:${REDIS_PASSWORD:?Missing Redis password}@redis:6379
   TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?Missing token key}
+  TOKEN_ENCRYPTION_PREVIOUS_KEYS: ${TOKEN_ENCRYPTION_PREVIOUS_KEYS:-}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   QBO_ENVIRONMENT: ${QBO_ENVIRONMENT:-sandbox}
   QBO_CLIENT_ID: ${QBO_CLIENT_ID:-}

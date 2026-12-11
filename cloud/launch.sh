@@ -7,7 +7,8 @@ ENV_FILE="$ROOT/cloud/cloud.env"
 COMPOSE=(docker compose --project-name aiccountants-cloud --env-file "$ENV_FILE" -f "$ROOT/cloud/compose.yml")
 TOOLS_IMAGE=node:24-bookworm-slim
 helper() {
-  docker run --rm -i --user "$(id -u):$(id -g)" \
+  # -e NAME passes the value from this shell only when set (legacy backup recovery), never via argv.
+  docker run --rm -i --user "$(id -u):$(id -g)" -e AICC_BACKUP_KEY \
     --mount "type=bind,src=$ROOT,dst=/project" --workdir /project \
     "$TOOLS_IMAGE" node cloud/config.mjs "$@"
 }
@@ -45,8 +46,12 @@ AIccountants Linux VM launcher
   bash cloud/launch.sh check           Validate private configuration and Compose
   bash cloud/launch.sh status          Show services and verify the public HTTPS app
   bash cloud/launch.sh logs            Show recent private service logs
-  bash cloud/launch.sh backup          Encrypt a database/config snapshot
-  bash cloud/launch.sh open-backup INPUT OUTPUT.tar  Authenticate/decrypt for manual recovery
+  bash cloud/launch.sh backup          Seal a database/config snapshot to the backup public key
+  bash cloud/launch.sh open-backup INPUT OUTPUT.tar < backup-private-key.pem
+                                       Authenticate/decrypt for manual recovery
+                                       (legacy backups: set AICC_BACKUP_KEY instead)
+  bash cloud/launch.sh migrate-backup-key  Replace a VM-stored backup key with a public key
+  bash cloud/launch.sh rotate-token-key    Back up, rotate the OAuth token key, re-encrypt
   bash cloud/launch.sh token           Print the local owner-registration token
   bash cloud/launch.sh stop            Stop services, retaining persistent volumes
 TEXT
@@ -66,6 +71,22 @@ case "$command" in
   stop) compose stop;;
   backup) helper check; backup;;
   open-backup) [[ $# == 2 ]] || { usage; exit 1; }; helper open "$1" "$2";;
+  migrate-backup-key) helper migrate-backup-key;;
+  rotate-token-key)
+    [[ $# == 0 ]] || { usage; exit 1; }
+    [[ -n "$(compose ps --status running -q worker)" ]] || { echo 'Deploy and start the application before rotating its token key.' >&2; exit 1; }
+    trap diagnostics ERR
+    helper check
+    backup
+    # 1. New key encrypts, old key still decrypts. 2. Re-encrypt every row. 3. Drop the old key.
+    helper rotate-token-key
+    compose up -d --no-build --wait --wait-timeout 240 worker launcher
+    compose run --rm --no-deps worker npm run keys:reencrypt
+    helper retire-token-keys
+    compose up -d --no-build --wait --wait-timeout 240 worker launcher
+    helper probe
+    echo 'Token key rotated. The pre-rotation backup holds the old key; keep it until you no longer need that restore point.'
+    ;;
   deploy)
     [[ $# == 1 && ( "$1" == --build || "$1" == --pull || "$1" == --loaded ) ]] || { usage; exit 1; }
     trap diagnostics ERR

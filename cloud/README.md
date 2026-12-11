@@ -40,9 +40,17 @@ bash cloud/launch.sh deploy --build
 
 Replace the two uppercase placeholders. Do not use example.com or an IP address.
 The first command generates `cloud/cloud.env` with independent random service
-passwords, registration token, token-encryption key, and backup-encryption key.
-It refuses to overwrite existing configuration. Save BACKUP_ENCRYPTION_KEY in a
-separate secure location before relying on backups. Never paste cloud.env into chat.
+passwords, registration token, token-encryption key, and the public half of a
+backup key pair. It refuses to overwrite existing configuration. It also writes
+`cloud/backup-private-key.pem`, the only key that can open backups: copy it to a
+password manager or another machine, then remove it from the VM (`shred -u
+cloud/backup-private-key.pem`). `check` warns while it is still there. The VM can
+create backups but cannot decrypt them. Never paste cloud.env or the key into chat.
+
+Installations created before this change keep a symmetric BACKUP_ENCRYPTION_KEY in
+cloud.env, and `check` refuses them until you run `bash cloud/launch.sh
+migrate-backup-key`. That writes a new private key plus `cloud/backup-legacy-key.txt`
+(the old key, still needed for older backups); move both off the VM.
 
 Open `https://YOUR_PUBLIC_DOMAIN/signup`. In your private VM terminal run:
 
@@ -123,24 +131,53 @@ and image references first. A failed update preserves data and diagnostics; it d
 not automatically roll back database changes. Returning to an older image is safe
 only with a compatible schema or a deliberate restore of the prior database.
 
-Backups use PostgreSQL custom-format dumps and AES-256-GCM authenticated encryption.
-They include cloud.env so the token encryption key can be recovered. The independent
-BACKUP_ENCRYPTION_KEY must be stored separately; losing it makes the backup unusable.
-Copy encrypted backups off the VM and configure retention/regular backup scheduling
-with your existing operations system. The launcher does not silently create a cron
-job. Backups exclude Redis and Caddy certificates; the database records queued runs,
-and the worker can redispatch them. Caddy can obtain replacement certificates.
+Backups use PostgreSQL custom-format dumps sealed to BACKUP_PUBLIC_KEY (X25519 key
+agreement, HKDF-SHA256, AES-256-GCM authenticated encryption). They include cloud.env
+so the token encryption keys can be recovered. Only the off-VM private key opens
+them; losing it makes the backups unusable. A compromised VM cannot read earlier
+backups. Copy encrypted backups off the VM (for example with `rclone copy
+cloud/backups remote:aiccountants-backups` or `scp`), and configure retention and
+regular scheduling with your existing operations system. The launcher does not
+silently create a cron job. Backups exclude Redis and Caddy certificates; the
+database records queued runs, and the worker can redispatch them. Caddy can obtain
+replacement certificates.
+
+## Rotating the OAuth token key
+
+Saved QuickBooks, Google and Slack tokens are encrypted with TOKEN_ENCRYPTION_KEY and
+bound to their organization, provider and company, so a ciphertext copied to another
+row fails to decrypt. To rotate the key (yearly, after staff changes, or after any
+suspected exposure of cloud.env):
+
+```bash
+bash cloud/launch.sh rotate-token-key
+```
+
+It takes a backup, makes a new current key while keeping the old one in
+TOKEN_ENCRYPTION_PREVIOUS_KEYS for decryption only, restarts the app, and re-encrypts
+every saved connection in one transaction. Only then does it remove the old key and
+restart again. If any connection cannot be decrypted, nothing is re-encrypted, the old
+key stays configured, and the connection IDs are reported. Expect two brief restarts.
 
 ## Deliberate manual recovery
 
-Use the original BACKUP_ENCRYPTION_KEY in the current private cloud.env (a newly
-generated key cannot decrypt an old backup). `open-backup` takes paths relative to
-cloud/, authenticates the encrypted file, and refuses to overwrite its output:
+Bring the backup private key to the machine doing the recovery; a newly generated key
+cannot decrypt an old backup. `open-backup` reads the key from standard input, so it
+is never stored in the project folder. It takes paths relative to cloud/,
+authenticates the encrypted file, and refuses to overwrite its output:
 
 ```bash
-bash cloud/launch.sh open-backup backups/YOUR_FILE.aiccbackup recovery.tar
+bash cloud/launch.sh open-backup backups/YOUR_FILE.aiccbackup recovery.tar < /secure/path/backup-private-key.pem
 mkdir -m 700 cloud/recovery
 tar -xf cloud/recovery.tar -C cloud/recovery
+```
+
+Backups made before `migrate-backup-key` use the old symmetric format. Open them with
+the original key in the environment instead (the leading space keeps it out of shell
+history in most shells):
+
+```bash
+ AICC_BACKUP_KEY="$(cat /secure/path/backup-legacy-key.txt)" bash cloud/launch.sh open-backup backups/OLD.aiccbackup recovery.tar
 ```
 
 Recovery files are now plaintext and private. Inspect cloud/recovery/cloud.env;

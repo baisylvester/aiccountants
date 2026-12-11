@@ -24,6 +24,7 @@ COPY --chown=node:node server ./server
 COPY --chown=node:node worker ./worker
 COPY --chown=node:node scripts/migrate.ts ./scripts/migrate.ts
 COPY --chown=node:node scripts/worker-health.ts ./scripts/worker-health.ts
+COPY --chown=node:node scripts/reencrypt-tokens.ts ./scripts/reencrypt-tokens.ts
 COPY --chown=node:node db ./db
 COPY tsconfig.json ./
 RUN npm prune --omit=dev --no-audit --no-fund

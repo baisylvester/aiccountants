@@ -12,6 +12,8 @@ coverage
 tests
 HANDOFF.md
 cloud/cloud.env
+cloud/backup-private-key.pem
+cloud/backup-legacy-key.txt
 cloud/backups
 cloud/diagnostics
 cloud/.backup-*

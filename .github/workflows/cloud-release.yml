@@ -33,8 +33,13 @@ jobs:
           token="$(node cloud/config.mjs value APP_SETUP_TOKEN)"
           echo "::add-mask::$token"
           APP_SETUP_TOKEN="$token" APP_URL=http://localhost:8100 RUNNER_MODE=demo AICC_E2E_DISPOSABLE=1 node scripts/smoke.mjs
-      - name: Exercise encrypted backup
-        run: bash cloud/launch.sh backup
+      - name: Exercise sealed backup and private-key recovery
+        run: |
+          bash cloud/launch.sh backup
+          backup_file="$(cd cloud && ls backups/*.aiccbackup | head -n 1)"
+          bash cloud/launch.sh open-backup "$backup_file" ci-restore.tar < cloud/backup-private-key.pem
+          tar -tf cloud/ci-restore.tar | grep -qx database.dump
+          rm -f cloud/ci-restore.tar
       - name: Create source and app-image release archives
         run: node scripts/package-cloud.mjs --output release --with-images
       - uses: actions/upload-artifact@v4

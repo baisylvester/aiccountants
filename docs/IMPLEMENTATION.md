@@ -28,6 +28,23 @@ is supplied as context. Chuck does not confirm cancellations or calculate bonuse
 without CRM/mail evidence and a bonus policy. Cleo marks unsupported close steps
 for human review; it does not lock the period. Missing evidence is not marked passed.
 
+The agent only writes the summary and findings, and its boundaries are enforced in
+code ([worker/agent-guard.ts](../worker/agent-guard.ts)), not just in the prompt:
+
+- **Tools:** the dataset tool, structured output, and `Read` of files in that agent's
+  own skill folder. The file check resolves symbolic links and junctions first.
+  Shell, write, web and search tools, other agents' skills, worker source and `.env`
+  are all refused.
+- **Untrusted data:** the company name, ledger account names, notes, contract text and
+  other strings reach the agent only inside a marked data block whose closing tag
+  cannot be forged from a value. The prompt itself contains only server-controlled values.
+- **Output:** links, `mailto:`/`javascript:` URLs, markdown links and invisible or
+  bidirectional control characters are removed from the explanation, and the report
+  gains a warning saying how many links were removed. Figures and statuses come from
+  the server, never from the agent.
+- **Slack:** notifications contain only the agent name, entity name, report link and
+  an audit flag, never agent-written text or source labels.
+
 Annie requires a completed Mabel review for the same entity/month in live mode.
 The proposed accounts, amount and rationale are supplied by the user; the server
 checks the debit/credit balance in exact cents. Chart mapping, treatment, duplicate
@@ -63,7 +80,7 @@ It changes an existing .env to demo mode. Omit the switch to preserve the curren
 
 Port 8099 is untouched. The new container replaces the static container on 8100.
 The app, PostgreSQL (5438) and Redis (6388) bind to loopback. Persistent volumes survive
-restarts. Back up PostgreSQL and TOKEN_ENCRYPTION_KEY together; the key is required to
+restarts. Back up PostgreSQL and TOKEN_ENCRYPTION_KEY (and any previous keys) together; the key is required to
 decrypt saved connections. Create account is always available at /signup and from the sign-in screen and
 workspace sidebar. The existing APP_SETUP_TOKEN authorizes creation of additional,
 separate private workspaces. Each account has its own owner/workspace; registration
@@ -101,6 +118,17 @@ implemented. The ten named team members are AI roles, not human user accounts.
 OAuth state is user-bound, single-use and expiring. Tokens are encrypted using
 AES-256-GCM; refresh tokens rotate under a row lock. Disconnect removes local tokens;
 provider-side access can be revoked in that provider's own settings.
+
+Each token ciphertext (`v2.<key id>.<iv>.<tag>.<data>`) names the key that encrypted it
+and is bound, as authenticated data, to its organization, provider and company. A
+ciphertext copied into another row does not decrypt. Tokens saved in the earlier
+format are still read and are re-encrypted in the new format the next time they are
+used. To rotate the key locally: move the current TOKEN_ENCRYPTION_KEY into
+TOKEN_ENCRYPTION_PREVIOUS_KEYS (comma-separated), set a new key (`node -e
+"console.log(require('crypto').randomBytes(32).toString('base64'))"`), restart the web
+app and worker, run `npm run keys:reencrypt`, then clear
+TOKEN_ENCRYPTION_PREVIOUS_KEYS and restart again. Cloud installations use
+`bash cloud/launch.sh rotate-token-key`, which runs the same steps after a backup.
 
 ## Run controls
 

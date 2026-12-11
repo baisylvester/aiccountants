@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { db, transaction, type Database } from '../db';
 import { appUrl, AppError } from '../config';
-import { decrypt, encrypt, randomToken, sha256 } from '../crypto';
+import { decryptWithStatus, encrypt, randomToken, sha256 } from '../crypto';
 import type { User } from '../auth';
 export const providers = ['quickbooks', 'google', 'slack'] as const;
 export type Provider = typeof providers[number];
@@ -11,6 +11,8 @@ const definitions = {
   google: { label: 'Google Drive', id: 'GOOGLE_CLIENT_ID', secret: 'GOOGLE_CLIENT_SECRET', authorize: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', scope: 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file' },
   slack: { label: 'Slack', id: 'SLACK_CLIENT_ID', secret: 'SLACK_CLIENT_SECRET', authorize: 'https://slack.com/oauth/v2/authorize', token: 'https://slack.com/api/oauth.v2.access', scope: 'chat:write' },
 };
+/** The record a token ciphertext is bound to (AES-GCM associated data). */
+export const tokenContext = (org: string, provider: string, accountKey: string) => JSON.stringify(['connection', org, provider, accountKey]);
 export function providerConfig(provider: Provider) {
   const d = definitions[provider];
   return { ...d, missing: [d.id, d.secret].filter(n => !process.env[n]), redirectUri: `${appUrl().origin}/api/connections/${provider}/callback` };
@@ -48,18 +50,23 @@ export async function finishOAuth(user: User, provider: Provider, code: string, 
   const tokens = await tokenRequest(provider, { grant_type: 'authorization_code', code, redirect_uri: providerConfig(provider).redirectUri });
   const key = provider === 'quickbooks' ? realmId! : '';
   const label = provider === 'slack' ? (tokens.team?.name || 'Slack workspace') : provider === 'quickbooks' ? `Company ${key}` : 'Google Drive';
-  await db.query(`INSERT INTO connections(id,org_id,provider,account_key,label,token_ciphertext) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(org_id,provider,account_key) DO UPDATE SET label=excluded.label,token_ciphertext=excluded.token_ciphertext,updated_at=now()`, [randomUUID(), org, provider, key, label, encrypt(tokens)]);
+  await db.query(`INSERT INTO connections(id,org_id,provider,account_key,label,token_ciphertext) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(org_id,provider,account_key) DO UPDATE SET label=excluded.label,token_ciphertext=excluded.token_ciphertext,updated_at=now()`, [randomUUID(), org, provider, key, label, encrypt(tokens, tokenContext(org, provider, key))]);
 }
 export async function accessToken(org: string, provider: Provider, accountKey = '') {
   return transaction(async c => {
     const row = (await c.query<{id: string; token_ciphertext: string}>('SELECT id,token_ciphertext FROM connections WHERE org_id=$1 AND provider=$2 AND account_key=$3 FOR UPDATE', [org, provider, accountKey])).rows[0];
     if (!row) throw new AppError(`Connect ${definitions[provider].label}${accountKey ? ` for company ${accountKey}` : ''} in Connections.`, 422);
-    let tokens = decrypt<Tokens>(row.token_ciphertext);
+    const context = tokenContext(org, provider, accountKey);
+    const opened = decryptWithStatus<Tokens>(row.token_ciphertext, context);
+    let tokens = opened.value;
     if (tokens.expires_at && tokens.expires_at < Date.now() + 60000) {
       if (!tokens.refresh_token) throw new AppError(`Reconnect ${definitions[provider].label}; its authorization expired.`, 422);
       const refreshed = await tokenRequest(provider, { grant_type: 'refresh_token', refresh_token: tokens.refresh_token });
       tokens = { ...refreshed, refresh_token: refreshed.refresh_token || tokens.refresh_token };
-      await c.query('UPDATE connections SET token_ciphertext=$1,updated_at=now() WHERE id=$2', [encrypt(tokens), row.id]);
+      await c.query('UPDATE connections SET token_ciphertext=$1,updated_at=now() WHERE id=$2', [encrypt(tokens, context), row.id]);
+    } else if (opened.stale) {
+      // Moves a legacy or previous-key ciphertext to the current key and record-bound format.
+      await c.query('UPDATE connections SET token_ciphertext=$1 WHERE id=$2', [encrypt(tokens, context), row.id]);
     }
     return tokens.access_token;
   });
