@@ -1,4 +1,19 @@
-# Handoff: AIccountants free demo deploy (Hugging Face Space + Neon)
+# Handoff: AIccountants free demo deploy (Render free + Neon; HF Space blocked)
+
+> **Update 2026-12-11, later:** the Space could not be created. Hugging Face replied that Docker
+> Spaces on free cpu-basic need a **PRO subscription**. Nothing was created on HF. The new target is a
+> **Render free web service** running the same `space/Dockerfile`, via `render.yaml` at the repo
+> root (Render generates the key and setup token; the user pastes DATABASE_URL in Render's form).
+> - **Tests:** the image passed the full smoke test capped at 512 MB / 0.1 CPU (peak about 212 MB),
+>   and again with `PORT=10000`, `RENDER_EXTERNAL_URL` and a non-base64 generated key. Data persisted
+>   across a restart.
+> - **Next:** push `main` to GitHub (needs the user's yes); the user signs in to Render, then
+>   **New > Blueprint** with the repo, and pastes the Neon string themselves.
+> - **Neon password:** it showed in a chat screenshot. The user must reset it (Neon > Roles >
+>   neondb_owner > Reset password) before use.
+> - **Exposed HF token:** the Hugging Face token used for the failed deploy is now unused; the user
+>   should delete it.
+> The sections below describe the earlier HF attempt and still apply to the shared image.
 
 From: Claude Code session, 2026-12-11.
 Repo: `C:\Users\PC2\Documents\GitHub\aiccountants-launcher`, remote `origin` =

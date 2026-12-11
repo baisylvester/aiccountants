@@ -1,0 +1,22 @@
+# Render Blueprint: free demo hosting (synthetic data only). One web service runs the
+# app, the worker and a loopback Redis (space/Dockerfile); PostgreSQL is on Neon.
+# Free instances sleep after 15 idle minutes and take about a minute to wake.
+# For real client data use the VM stack in cloud/ instead.
+services:
+  - type: web
+    name: aiccountants
+    runtime: docker
+    plan: free
+    dockerfilePath: ./space/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeploy: false
+    envVars:
+      - key: DATABASE_URL
+        sync: false # paste the Neon connection string in the Render form; never commit it
+      - key: TOKEN_ENCRYPTION_KEY
+        generateValue: true
+      - key: APP_SETUP_TOKEN
+        generateValue: true
+      - key: RUNNER_MODE
+        value: demo

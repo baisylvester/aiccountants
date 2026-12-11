@@ -7,10 +7,14 @@ cd /app
 for name in DATABASE_URL TOKEN_ENCRYPTION_KEY APP_SETUP_TOKEN; do
   [[ -n "${!name:-}" ]] || { echo "Missing Space secret: $name. Run space/deploy.mjs again." >&2; exit 1; }
 done
-if [[ -z "${APP_URL:-}" ]]; then
-  [[ -n "${SPACE_HOST:-}" ]] || { echo 'Set APP_URL (the public https:// address of this app).' >&2; exit 1; }
-  export APP_URL="https://${SPACE_HOST}"
-fi
+# Public address: explicit APP_URL, else what the host provides (Render, then Hugging Face).
+if [[ -z "${APP_URL:-}" && -n "${RENDER_EXTERNAL_URL:-}" ]]; then export APP_URL="${RENDER_EXTERNAL_URL%/}"; fi
+if [[ -z "${APP_URL:-}" && -n "${SPACE_HOST:-}" ]]; then export APP_URL="https://${SPACE_HOST}"; fi
+[[ -n "${APP_URL:-}" ]] || { echo 'Set APP_URL (the public https:// address of this app).' >&2; exit 1; }
+# Hosts that generate secrets (Render's generateValue) don't promise a 32-byte base64 key, so
+# any other value is turned into one with SHA-256. Same input, same key, on every boot.
+TOKEN_ENCRYPTION_KEY="$(node -e "const v=process.env.TOKEN_ENCRYPTION_KEY;const b=Buffer.from(v,'base64');process.stdout.write(/^[A-Za-z0-9+/]{43}=$/.test(v)&&b.length===32?v:require('crypto').createHash('sha256').update('aicc-token-key:'+v).digest('base64'))")"
+export TOKEN_ENCRYPTION_KEY
 export RUNNER_MODE="${RUNNER_MODE:-demo}"
 # The host's proxy does not set the trusted client-address header, so per-address
 # sign-in limits stay off; per-email lockout still applies.
@@ -29,7 +33,7 @@ unset REDISCLI_AUTH
 
 node --import tsx scripts/migrate.ts
 node --import tsx worker/index.ts &
-(cd web && PORT=7860 HOSTNAME=0.0.0.0 exec node server.js) &
+(cd web && PORT="${PORT:-7860}" HOSTNAME=0.0.0.0 exec node server.js) &
 echo "AIccountants is starting at ${APP_URL} (${RUNNER_MODE} mode)."
 wait -n
 echo 'A service stopped; exiting so the Space restarts.' >&2

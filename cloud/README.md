@@ -247,7 +247,22 @@ References: [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https
 [Compose service configuration](https://docs.docker.com/reference/compose-file/services/),
 [PostgreSQL 17 pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html).
 
-## Free demo hosting: Hugging Face Space + Neon
+## Free demo hosting: Render (free web service) + Neon
+
+`render.yaml` deploys the single-container demo image (`space/Dockerfile`) as a free Render
+web service. Render generates TOKEN_ENCRYPTION_KEY and APP_SETUP_TOKEN; you paste only the Neon
+connection string, in Render's form. The free instance has 512 MB (the stack peaks near 215 MB)
+and sleeps after 15 idle minutes, taking about a minute to wake. Demo data only.
+
+1. Push this repository to GitHub, then in Render choose **New > Blueprint** and pick the repo.
+2. Paste the Neon connection string into DATABASE_URL and apply. The app runs at
+   `https://aiccountants.onrender.com` (or the name Render assigns).
+3. Read APP_SETUP_TOKEN in the service's **Environment** tab and use it at `/signup`.
+
+## Free demo hosting: Hugging Face Space + Neon (now needs HF PRO)
+
+Hugging Face started requiring a PRO subscription for Docker Spaces on free hardware in
+December 2026, so this path is no longer free.
 
 For a no-cost **demo** (synthetic data only), `space/` packs the web app, the worker
 and a loopback-only Redis into one container for a Hugging Face Docker Space, with
