@@ -246,3 +246,26 @@ References: [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https
 [Docker startup order](https://docs.docker.com/compose/how-tos/startup-order/),
 [Compose service configuration](https://docs.docker.com/reference/compose-file/services/),
 [PostgreSQL 17 pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html).
+
+## Free demo hosting: Hugging Face Space + Neon
+
+For a no-cost **demo** (synthetic data only), `space/` packs the web app, the worker
+and a loopback-only Redis into one container for a Hugging Face Docker Space, with
+PostgreSQL on a free Neon project. It has none of the VM stack's service isolation,
+separate database roles or sealed backups, and the Space sleeps after about 48 hours
+without visitors. Do not use it for real client books.
+
+1. Create a free Neon project and copy its connection string (Connect > Node.js).
+2. Create a Hugging Face access token with **write** access.
+3. Commit your changes, then run in an interactive terminal:
+
+```bash
+node space/deploy.mjs            # add --space NAME for another Space, --set-database to replace the DB
+```
+
+The script asks for both values at hidden prompts, creates a public Docker Space,
+stores the database URL, a generated token-encryption key and a setup token as Space
+secrets, pushes the committed source, waits for the build, and prints the
+`https://<user>-aiccountants.hf.space/signup` address. The generated key and setup
+token are kept in `~/.aiccountants/<space>.json` so redeploys reuse them. Open the
+app at its own address: the framed view on huggingface.co is blocked on purpose.
