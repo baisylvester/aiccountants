@@ -259,6 +259,10 @@ expires 30 days after creation. Demo data only.
    (or open `https://render.com/deploy?repo=<repo URL>`), and click **Deploy Blueprint**.
 2. The app runs at the service's `https://<name>.onrender.com` address.
 3. Read APP_SETUP_TOKEN in the service's **Environment** tab and use it at `/signup`.
+4. RUNNER_MODE is managed in the dashboard (`sync: false`) and defaults to `demo`. To try live
+   mode against a QuickBooks **sandbox**, set RUNNER_MODE=live, ANTHROPIC_API_KEY and the provider
+   client IDs and secrets there, registering `https://<name>.onrender.com/api/connections/<provider>/callback`
+   with each provider. Keep real client books on the VM deployment.
 
 ## Free demo hosting: Hugging Face Space + Neon (now needs HF PRO)
 

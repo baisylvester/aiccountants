@@ -28,5 +28,7 @@ services:
         generateValue: true
       - key: APP_SETUP_TOKEN
         generateValue: true
+      # Managed in the Render dashboard (demo when unset; see space/start.sh), so a
+      # blueprint sync never reverts a switch to live mode.
       - key: RUNNER_MODE
-        value: demo
+        sync: false

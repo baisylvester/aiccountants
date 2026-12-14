@@ -8,7 +8,7 @@ export type Provider = typeof providers[number];
 export interface Tokens { access_token: string; refresh_token?: string; expires_at?: number; scope?: string; }
 const definitions = {
   quickbooks: { label: 'QuickBooks Online', id: 'QBO_CLIENT_ID', secret: 'QBO_CLIENT_SECRET', authorize: 'https://appcenter.intuit.com/connect/oauth2', token: 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer', scope: 'com.intuit.quickbooks.accounting' },
-  google: { label: 'Google Drive', id: 'GOOGLE_CLIENT_ID', secret: 'GOOGLE_CLIENT_SECRET', authorize: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', scope: 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file' },
+  google: { label: 'Google Drive', id: 'GOOGLE_CLIENT_ID', secret: 'GOOGLE_CLIENT_SECRET', authorize: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', scope: 'https://www.googleapis.com/auth/drive.file' },
   slack: { label: 'Slack', id: 'SLACK_CLIENT_ID', secret: 'SLACK_CLIENT_SECRET', authorize: 'https://slack.com/oauth/v2/authorize', token: 'https://slack.com/api/oauth.v2.access', scope: 'chat:write' },
 };
 /** The record a token ciphertext is bound to (AES-GCM associated data). */
