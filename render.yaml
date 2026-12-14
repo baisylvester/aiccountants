@@ -1,7 +1,15 @@
 # Render Blueprint: free demo hosting (synthetic data only). One web service runs the
-# app, the worker and a loopback Redis (space/Dockerfile); PostgreSQL is on Neon.
-# Free instances sleep after 15 idle minutes and take about a minute to wake.
+# app, the worker and a loopback Redis (space/Dockerfile). Render creates the free
+# Postgres and wires DATABASE_URL itself, so no secret is typed or committed.
+# Limits: the free web instance sleeps after 15 idle minutes (about a minute to wake);
+# the free database expires 30 days after creation unless upgraded.
 # For real client data use the VM stack in cloud/ instead.
+databases:
+  - name: aiccountants-db
+    plan: free
+    databaseName: aiccountants
+    user: aiccountants
+
 services:
   - type: web
     name: aiccountants
@@ -13,7 +21,9 @@ services:
     autoDeploy: false
     envVars:
       - key: DATABASE_URL
-        sync: false # paste the Neon connection string in the Render form; never commit it
+        fromDatabase:
+          name: aiccountants-db
+          property: connectionString
       - key: TOKEN_ENCRYPTION_KEY
         generateValue: true
       - key: APP_SETUP_TOKEN

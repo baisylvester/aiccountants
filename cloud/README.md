@@ -247,16 +247,17 @@ References: [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https
 [Compose service configuration](https://docs.docker.com/reference/compose-file/services/),
 [PostgreSQL 17 pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html).
 
-## Free demo hosting: Render (free web service) + Neon
+## Free demo hosting: Render (free web service + free Postgres)
 
 `render.yaml` deploys the single-container demo image (`space/Dockerfile`) as a free Render
-web service. Render generates TOKEN_ENCRYPTION_KEY and APP_SETUP_TOKEN; you paste only the Neon
-connection string, in Render's form. The free instance has 512 MB (the stack peaks near 215 MB)
-and sleeps after 15 idle minutes, taking about a minute to wake. Demo data only.
+web service with a free Render Postgres. Render generates TOKEN_ENCRYPTION_KEY and
+APP_SETUP_TOKEN and wires DATABASE_URL itself, so nothing secret is typed. The web instance
+has 512 MB (the stack peaks near 215 MB) and sleeps after 15 idle minutes; the free database
+expires 30 days after creation. Demo data only.
 
-1. Push this repository to GitHub, then in Render choose **New > Blueprint** and pick the repo.
-2. Paste the Neon connection string into DATABASE_URL and apply. The app runs at
-   `https://aiccountants.onrender.com` (or the name Render assigns).
+1. Push this repository to GitHub, then in Render choose **New > Blueprint** and pick the repo
+   (or open `https://render.com/deploy?repo=<repo URL>`), and click **Deploy Blueprint**.
+2. The app runs at the service's `https://<name>.onrender.com` address.
 3. Read APP_SETUP_TOKEN in the service's **Environment** tab and use it at `/signup`.
 
 ## Free demo hosting: Hugging Face Space + Neon (now needs HF PRO)
