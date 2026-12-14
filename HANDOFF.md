@@ -1,4 +1,17 @@
-# Handoff: AIccountants free demo deploy (Render free + Neon; HF Space blocked)
+# Handoff: AIccountants free demo deploy — LIVE on Render
+
+> **Status 2026-12-14: live at https://aiccountants.onrender.com** (Render free web service `srv-dcfk62d6e07s73d1bni0`
+> plus free Render Postgres `aiccountants-db`, Oregon, from blueprint `render.yaml` at commit `a4f157d`).
+> Verified live: `/healthz` returns ok; `/api/ready` reports ready with database, queue and worker true;
+> `/api/bootstrap` reports demo mode with setup required; `/`, `/signup` and `/login` return 200.
+> - **Neon dropped:** pasting into the Browser pane didn't work, so the blueprint now uses Render's own free
+>   Postgres, and DATABASE_URL is wired by Render. The Neon project `aiccountants` is unused.
+> - **First owner:** the setup token is APP_SETUP_TOKEN in the service's Environment tab on Render.
+>   The user reads it there; never put it in chat.
+> - **Free-tier limits:** the web instance sleeps after 15 idle minutes (about 50 s to wake). The free
+>   database **expires 30 days after creation** (around 2027-01-13) unless upgraded or recreated.
+> - **Still open (user):** revoke the exposed Anthropic key and the Hugging Face token(s), and reset or delete
+>   the Neon project whose password was shown in a screenshot.
 
 > **Update 2026-12-11, later:** the Space could not be created. Hugging Face replied that Docker
 > Spaces on free cpu-basic need a **PRO subscription**. Nothing was created on HF. The new target is a
