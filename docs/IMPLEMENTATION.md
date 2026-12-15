@@ -95,8 +95,11 @@ implemented. The ten named team members are AI roles, not human user accounts.
 1. Set RUNNER_MODE=live and ANTHROPIC_API_KEY in .env. ANTHROPIC_MODEL is optional;
    otherwise the SDK chooses its default. API billing is separate from the Claude
    website. The model budget defaults to $2 per run; the time limit is 15 minutes.
-2. Register your own Intuit, Google and Slack OAuth applications, and put their
-   client IDs/secrets in .env. Never use NEXT_PUBLIC_ for secrets.
+2. Open Connections & setup and use **Set up app** for Intuit, Google and Slack.
+   Each panel links to the developer console, explains registration, and provides the
+   redirect address. Save the client ID and client secret in its form; both values
+   are encrypted for the signed-in workspace and never returned to the browser.
+   Server client IDs/secrets in .env remain a fallback. Never use NEXT_PUBLIC_ for secrets.
 3. Register these redirect URLs, changing the origin together with APP_URL if needed:
    - http://localhost:8100/api/connections/quickbooks/callback
    - http://localhost:8100/api/connections/google/callback
@@ -104,7 +107,7 @@ implemented. The ten named team members are AI roles, not human user accounts.
    Follow each provider's localhost restrictions. Use its approved HTTPS development
    origin when required; do not bypass TLS warnings.
 4. Enable Intuit Accounting, Google Drive API, and Slack bot chat:write. Google
-   requests Drive read plus app-created-file access. Intuit's accounting scope can
+   requests only drive.file (app-created or explicitly shared files). Intuit's accounting scope can
    grant writes, but this adapter exposes GET only. QBO_ENVIRONMENT=sandbox is the
    default; explicitly use production for real books.
 5. Build/recreate services with `docker compose up -d --build --force-recreate`. Connect in the UI.
@@ -118,6 +121,14 @@ implemented. The ten named team members are AI roles, not human user accounts.
 OAuth state is user-bound, single-use and expiring. Tokens are encrypted using
 AES-256-GCM; refresh tokens rotate under a row lock. Disconnect removes local tokens;
 provider-side access can be revoked in that provider's own settings.
+
+Workspace app credentials are stored in `oauth_apps` by migration `003-oauth-apps.sql`.
+The authenticated, same-origin `/api/connections/:provider/setup` endpoint saves a
+complete credential pair and invalidates outstanding authorizations for that provider.
+App changes are serialized with authorization and refused while accounts are connected,
+so refresh tokens continue to use the app that issued them. Bootstrap exposes only
+readiness and credential source, never either saved value. `keys:reencrypt` rotates
+both saved app credentials and connection tokens before the previous key is retired.
 
 Each token ciphertext (`v2.<key id>.<iv>.<tag>.<data>`) names the key that encrypted it
 and is bound, as authenticated data, to its organization, provider and company. A
