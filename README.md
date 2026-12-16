@@ -26,12 +26,20 @@ publishing to a registry or deploying to an account.
 ## Set up service connections
 
 Open **Connections & setup** (`/settings/connections`) and select **Set up app**
-for QuickBooks Online, Google Drive or Slack. The guided panel links to the provider's
-developer console, shows the exact redirect address with a Copy button, and lets you
-save the app's client ID and client secret encrypted for your workspace. Then select
-**Connect** to authorize the account. Existing server environment credentials remain
+for QuickBooks Online, Google Drive or Slack. Each workspace has a three-step wizard:
+register its own provider app, add credentials, and authorize the account. Registration
+opens the provider's secure page while setup stays open. Slack registration is prefilled
+with the callback and `chat:write` scope; its manifest can also be downloaded in the app.
+Your checklist is saved per workspace and does not count as provider verification.
+
+Google credential JSON can be imported directly, with a check that the Web client lists
+this deployment's callback. Other providers accept a JSON client ID/secret pair or manual
+entry. Credential files are parsed on the device; only the pair is sent when saved.
+Select **Save and connect** to encrypt the credentials for the workspace and start OAuth.
+Existing server environment credentials remain
 available as a fallback. Connected accounts must be disconnected before replacing
-their app credentials. Provider apps still need to be registered with each provider.
+their app credentials. Provider account verification, app issuance, and OAuth consent
+still take place with the provider; AIccountants does not collect provider passwords.
 
 Apply database migrations when updating (`npm run db:migrate`); the Render container
 does this automatically on startup. Demo mode supports connection setup while reviews

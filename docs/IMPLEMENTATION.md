@@ -100,6 +100,11 @@ implemented. The ten named team members are AI roles, not human user accounts.
    redirect address. Save the client ID and client secret in its form; both values
    are encrypted for the signed-in workspace and never returned to the browser.
    Server client IDs/secrets in .env remain a fallback. Never use NEXT_PUBLIC_ for secrets.
+   Setup is a workspace-owned wizard: registration, credential import/entry, then OAuth.
+   Slack's create-from-manifest URL preloads the callback and bot scope, and an authenticated
+   manifest download is available at `/api/connections/slack/manifest`. Google Web-client
+   JSON is parsed in the browser and rejected if its redirect list omits this deployment.
+   No credential file is uploaded or retained by the application.
 3. Register these redirect URLs, changing the origin together with APP_URL if needed:
    - http://localhost:8100/api/connections/quickbooks/callback
    - http://localhost:8100/api/connections/google/callback
@@ -129,6 +134,13 @@ App changes are serialized with authorization and refused while accounts are con
 so refresh tokens continue to use the app that issued them. Bootstrap exposes only
 readiness and credential source, never either saved value. `keys:reencrypt` rotates
 both saved app credentials and connection tokens before the previous key is retired.
+
+Migration `004-connection-setup-checks.sql` stores non-secret, workspace-scoped setup
+confirmations. The authenticated same-origin `/api/connections/:provider/setup/progress`
+endpoint accepts only the fixed checklist steps `registration`, `redirect`, and
+`permissions`. These flags are user confirmations only: they cannot enable OAuth, create
+a connection, or grant another workspace access to credentials. Bootstrap includes each
+workspace's own checklist. Credentials and connected-account readiness remain separate.
 
 Each token ciphertext (`v2.<key id>.<iv>.<tag>.<data>`) names the key that encrypted it
 and is bound, as authenticated data, to its organization, provider and company. A

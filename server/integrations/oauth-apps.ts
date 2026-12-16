@@ -15,18 +15,30 @@ export const oauthAppSchema = z.object({
   clientSecret: z.string().trim().min(1).max(4096).regex(/^\S+$/, 'Client secret must not contain spaces.'),
 });
 export type OAuthApp = z.infer<typeof oauthAppSchema>;
+export const setupCheckSchema = z.object({ step: z.enum(['registration', 'redirect', 'permissions']), completed: z.boolean() });
 export const appCredentialContext = (org: string, provider: string) => JSON.stringify(['oauth-app', org, provider]);
 export function providerConfig(provider: Provider) {
   const d = definitions[provider];
   return { ...d, missing: [d.id, d.secret].filter(n => !process.env[n]?.trim()), redirectUri: `${appUrl().origin}/api/connections/${provider}/callback` };
 }
 export async function providerStatuses(org: string, database: Database = db) {
-  const saved = new Set((await database.query<{provider: string}>('SELECT provider FROM oauth_apps WHERE org_id=$1', [org])).rows.map(row => row.provider));
+  const [apps, checks] = await Promise.all([
+    database.query<{provider: string}>('SELECT provider FROM oauth_apps WHERE org_id=$1', [org]),
+    database.query<{provider: string; registration: boolean; redirect: boolean; permissions: boolean}>('SELECT provider,registration,redirect,permissions FROM connection_setup_checks WHERE org_id=$1', [org]),
+  ]);
+  const saved = new Set(apps.rows.map(row => row.provider));
   return providers.map(provider => {
     const d = providerConfig(provider);
     const source = saved.has(provider) ? 'workspace' : d.missing.length ? 'none' : 'server';
-    return { provider, label: d.label, redirectUri: d.redirectUri, ready: source !== 'none', source, missing: source === 'none' ? d.missing : [] };
+    const check = checks.rows.find(row => row.provider === provider);
+    return { provider, label: d.label, redirectUri: d.redirectUri, ready: source !== 'none', source, missing: source === 'none' ? d.missing : [], setupChecks: { registration: check?.registration ?? false, redirect: check?.redirect ?? false, permissions: check?.permissions ?? false } };
   });
+}
+export async function saveSetupCheck(database: Database, org: string, provider: Provider, input: z.infer<typeof setupCheckSchema>) {
+  const {step, completed} = setupCheckSchema.parse(input);
+  // Only a validated, fixed column name enters the SQL; values stay parameterized.
+  await database.query(`INSERT INTO connection_setup_checks(org_id,provider,${step}) VALUES($1,$2,$3)
+    ON CONFLICT(org_id,provider) DO UPDATE SET ${step}=excluded.${step},updated_at=now()`, [org, provider, completed]);
 }
 export async function readOAuthApp(org: string, provider: Provider, database: Database = db): Promise<OAuthApp> {
   const row = (await database.query<{credentials_ciphertext: string}>('SELECT credentials_ciphertext FROM oauth_apps WHERE org_id=$1 AND provider=$2', [org, provider])).rows[0];
