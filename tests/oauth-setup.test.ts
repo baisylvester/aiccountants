@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { randomUUID, randomBytes } from 'node:crypto';
 import type { Database } from '../server/db';
 import { transaction } from '../server/db';
-import { definitions, providers, providerStatuses, readOAuthApp, saveOAuthApp, appCredentialContext } from '../server/integrations/oauth-apps';
+import { definitions, providers, providerStatuses, readOAuthApp, saveOAuthApp, saveSetupCheck, appCredentialContext } from '../server/integrations/oauth-apps';
 import { beginOAuth, finishOAuth, accessToken } from '../server/integrations/oauth';
 import { decryptWithStatus, sha256 } from '../server/crypto';
 import { reencryptConnections } from '../server/token-rotation';
@@ -41,6 +41,22 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 const save = (org = user.org_id, provider: typeof providers[number] = 'google') => transaction(db => saveOAuthApp(db, org, provider, credentials));
 
 describe('workspace OAuth app setup', () => {
+  it('persists setup confirmations without granting connection readiness or crossing workspaces', async () => {
+    await saveSetupCheck(database, user.org_id, 'google', {step:'registration', completed:true});
+    await saveSetupCheck(database, user.org_id, 'google', {step:'redirect', completed:true});
+    const mine = (await providerStatuses(user.org_id, database)).find(provider => provider.provider === 'google')!;
+    expect(mine).toMatchObject({ready:false, setupChecks:{registration:true, redirect:true, permissions:false}});
+    const theirs = (await providerStatuses(other.org_id, database)).find(provider => provider.provider === 'google')!;
+    expect(theirs.setupChecks).toEqual({registration:false, redirect:false, permissions:false});
+    expect((await providerStatuses(user.org_id, database)).find(provider => provider.provider === 'slack')!.setupChecks.registration).toBe(false);
+    await saveSetupCheck(database, user.org_id, 'google', {step:'registration', completed:false});
+    expect((await providerStatuses(user.org_id, database)).find(provider => provider.provider === 'google')!.setupChecks).toEqual({registration:false, redirect:true, permissions:false});
+    await expect(readOAuthApp(user.org_id, 'google', database)).rejects.toThrow('Set up');
+  });
+  it('rejects unknown checklist keys before interpolating a SQL column', async () => {
+    await expect(saveSetupCheck(database, user.org_id, 'google', {step:'registration=true; DROP TABLE users' as 'registration', completed:true})).rejects.toThrow();
+    expect((await database.query('SELECT id FROM users')).rows).toHaveLength(2);
+  });
   it('encrypts credentials, isolates workspaces and exposes only setup status', async () => {
     await save();
     const row = (await database.query<{credentials_ciphertext: string}>('SELECT credentials_ciphertext FROM oauth_apps')).rows[0];
